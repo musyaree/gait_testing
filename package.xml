@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>hokou</name>
+  <version>0.0.0</version>
+  <description>LIPM walking engine built on PlaCo, a drop-in replacement for aruku</description>
+  <maintainer email="faeyzarahnaf07@gmail.com">musyaree</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>jitsuyo</depend>
+  <depend>keisan</depend>
+  <depend>nlohmann-json-dev</depend>
+  <depend>tachimawari</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
