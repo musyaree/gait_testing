@@ -21,9 +21,7 @@
 #ifndef HOKOU__PROCESS__ODOMETRY_HPP_
 #define HOKOU__PROCESS__ODOMETRY_HPP_
 
-#include <optional>
-
-#include "hokou/process/conversion.hpp"
+#include "hokou/config/walk_config.hpp"
 #include "hokou/process/walk_types.hpp"
 #include "keisan/angle/angle.hpp"
 #include "keisan/geometry/point_2.hpp"
@@ -31,24 +29,25 @@
 namespace hokou
 {
 
-// Field position in centimeter with the same frame and topics as aruku
+// field position in centimeter
 class Odometry
 {
 public:
-  explicit Odometry(const OdometryCoefficients & coefficients);
+  explicit Odometry(const OdometryConfig & coefficients);
 
-  // imu_yaw is clockwise positive like kansei; without it the planned turn is integrated
-  keisan::Point2 add_step(
-    const StepDisplacement & step, const std::optional<keisan::Angle<double>> & imu_yaw);
+  // clockwise positive, given every time the imu sends
+  void set_heading(const keisan::Angle<double> & yaw);
+  // without a fresh imu the heading turns with the planned step
+  keisan::Point2 add_step(const StepTaken & step, bool is_imu_fresh);
 
   void set_position(const keisan::Point2 & position);
-  void set_coefficients(const OdometryCoefficients & coefficients);
+  void set_coefficients(const OdometryConfig & coefficients);
 
   const keisan::Point2 & position() const;
   keisan::Angle<double> heading() const;
 
 private:
-  OdometryCoefficients coefficients;
+  OdometryConfig coefficients;
   keisan::Point2 current_position;
   keisan::Angle<double> current_heading;
 };

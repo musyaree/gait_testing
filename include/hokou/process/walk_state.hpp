@@ -26,7 +26,7 @@ namespace hokou
 
 enum class WalkState
 {
-  Initializing,
+  Settling,
   Standing,
   Walking,
   Stopping,
@@ -37,9 +37,9 @@ enum class GaitAction
 {
   None,
   Start,
-  Request,
+  Resume,
   Stop,
-  Seed,
+  Restart,
   Suspend,
 };
 
@@ -47,8 +47,6 @@ struct WalkEvents
 {
   bool is_action_running = false;
   bool is_run_requested = false;
-  bool is_command_zero = true;
-  bool is_command_changed = false;
   bool is_stand_reached = false;
   bool is_trajectory_finished = false;
   bool has_failed = false;
@@ -60,8 +58,10 @@ struct Transition
   GaitAction action;
 };
 
-// Pure so every state and event combination can be tested without the gait
 Transition next_transition(WalkState state, const WalkEvents & events);
+
+// stopping still takes the last steps before the plan ends
+bool is_stepping(WalkState state);
 
 }  // namespace hokou
 

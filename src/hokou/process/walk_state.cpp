@@ -30,55 +30,57 @@ Transition next_transition(WalkState state, const WalkEvents & events)
     return {WalkState::Suspended, action};
   }
 
-  const bool wants_walking = events.is_run_requested && !events.is_command_zero;
-
   switch (state) {
     case WalkState::Suspended:
-      return {WalkState::Initializing, GaitAction::Seed};
+      return {WalkState::Settling, GaitAction::Restart};
 
-    case WalkState::Initializing:
+    case WalkState::Settling:
       if (events.is_stand_reached) {
         return {WalkState::Standing, GaitAction::None};
       }
       break;
 
     case WalkState::Standing:
-      if (wants_walking) {
+      // a zero command steps in place
+      if (events.is_run_requested) {
         return {WalkState::Walking, GaitAction::Start};
       }
       break;
 
     case WalkState::Walking:
       if (events.has_failed) {
-        return {WalkState::Initializing, GaitAction::Seed};
+        return {WalkState::Settling, GaitAction::Restart};
       }
-      // Replanning stopped, so the plan ran out and closed on its end support
+      // replanning stopped, so the plan ran out
       if (events.is_trajectory_finished) {
         return {WalkState::Standing, GaitAction::None};
       }
-      if (!wants_walking) {
+      if (!events.is_run_requested) {
         return {WalkState::Stopping, GaitAction::Stop};
       }
-      if (events.is_command_changed) {
-        return {WalkState::Walking, GaitAction::Request};
-      }
+      // a new command waits for the next landing
       break;
 
     case WalkState::Stopping:
       if (events.has_failed) {
-        return {WalkState::Initializing, GaitAction::Seed};
+        return {WalkState::Settling, GaitAction::Restart};
       }
-      // A finished plan cannot be replanned, so walking restarts from Standing
+      // a finished plan cannot be replanned, so walking restarts from standing
       if (events.is_trajectory_finished) {
         return {WalkState::Standing, GaitAction::None};
       }
-      if (wants_walking) {
-        return {WalkState::Walking, GaitAction::Request};
+      if (events.is_run_requested) {
+        return {WalkState::Walking, GaitAction::Resume};
       }
       break;
   }
 
   return {state, GaitAction::None};
+}
+
+bool is_stepping(WalkState state)
+{
+  return state == WalkState::Walking || state == WalkState::Stopping;
 }
 
 }  // namespace hokou

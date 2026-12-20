@@ -21,26 +21,35 @@
 #ifndef HOKOU__PROCESS__WALK_TYPES_HPP_
 #define HOKOU__PROCESS__WALK_TYPES_HPP_
 
+#include <cstdint>
+#include <map>
+#include <string>
+
 #include "keisan/angle/angle.hpp"
 
 namespace hokou
 {
 
-// Shared by the node timer, the IK solver and the trajectory clock so they can never disagree
+// one value for the timer, the solver and the trajectory so they never disagree
 constexpr double CONTROL_PERIOD = 0.008;
 
-// One footstep in the robot frame: x forward, y to the left, turn counterclockwise, in meter
+// joint name to angle, with the zero and sign of the model
+using ModelAngles = std::map<std::string, keisan::Angle<double>>;
+// servo id to angle, after the offset and direction of the real servo
+using ServoAngles = std::map<uint8_t, keisan::Angle<double>>;
+
+// x forward and y to the left in meter, turn counterclockwise
 struct StepCommand
 {
   double forward = 0.0;
   double lateral = 0.0;
   keisan::Angle<double> turn = keisan::make_degree(0.0);
 
-  bool is_zero() const;
+  bool is_zero() const { return forward == 0.0 && lateral == 0.0 && turn.degree() == 0.0; }
 };
 
-// Trunk motion over one finished footstep, same frame and units as StepCommand
-struct StepDisplacement
+// how far the middle of the feet moved since the previous landing, same frame as StepCommand
+struct StepTaken
 {
   double forward = 0.0;
   double lateral = 0.0;

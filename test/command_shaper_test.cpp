@@ -34,6 +34,8 @@ using hokou::StepCommand;
 namespace
 {
 
+const double REFERENCE_DURATION = CommandConfig().reference_step_duration;
+
 CommandShaper make_shaper(double step_duration)
 {
   return CommandShaper(CommandConfig(), LimitsConfig(), step_duration);
@@ -41,17 +43,18 @@ CommandShaper make_shaper(double step_duration)
 
 }  // namespace
 
-TEST(CommandShaper, KeepsArukuSpeedWhenStepsAreLonger)
+TEST(CommandShaper, KeepsSpeedWhenStepsAreLonger)
 {
-  // Twice the reference duration needs twice the step for the same speed
-  const auto shaped = make_shaper(0.59).shape_command(10.0, 0.0, 0.0, false);
+  // twice the duration needs twice the step for the same speed
+  const auto shaped =
+    make_shaper(2.0 * REFERENCE_DURATION).amplitude_to_step(10.0, 0.0, 0.0, false);
   EXPECT_NEAR(shaped.step.forward, 0.04, 1e-12);
   EXPECT_FALSE(shaped.is_clamped);
 }
 
-TEST(CommandShaper, MatchesArukuStepAtReferenceDuration)
+TEST(CommandShaper, StepIsTwiceTheAmplitudeAtReferenceDuration)
 {
-  const auto shaped = make_shaper(0.295).shape_command(10.0, 5.0, 4.0, false);
+  const auto shaped = make_shaper(REFERENCE_DURATION).amplitude_to_step(10.0, 5.0, 4.0, false);
   EXPECT_NEAR(shaped.step.forward, 0.02, 1e-12);
   EXPECT_NEAR(shaped.step.lateral, 0.01, 1e-12);
   EXPECT_NEAR(shaped.step.turn.degree(), 4.0, 1e-12);
@@ -59,22 +62,22 @@ TEST(CommandShaper, MatchesArukuStepAtReferenceDuration)
 
 TEST(CommandShaper, AimFlipsTheTurnDirection)
 {
-  const auto shaped = make_shaper(0.295).shape_command(0.0, 0.0, 4.0, true);
+  const auto shaped = make_shaper(REFERENCE_DURATION).amplitude_to_step(0.0, 0.0, 4.0, true);
   EXPECT_NEAR(shaped.step.turn.degree(), -4.0, 1e-12);
 }
 
 TEST(CommandShaper, ClampsEachAxisToItsLimit)
 {
-  const auto shaper = make_shaper(0.295);
+  const auto shaper = make_shaper(REFERENCE_DURATION);
   const LimitsConfig limits;
 
-  const auto forward = shaper.shape_command(100.0, 100.0, 100.0, false);
+  const auto forward = shaper.amplitude_to_step(100.0, 100.0, 100.0, false);
   EXPECT_DOUBLE_EQ(forward.step.forward, limits.max_forward);
   EXPECT_DOUBLE_EQ(forward.step.lateral, limits.max_lateral);
   EXPECT_DOUBLE_EQ(forward.step.turn.degree(), limits.max_turn.degree());
   EXPECT_TRUE(forward.is_clamped);
 
-  const auto backward = shaper.shape_command(-100.0, -100.0, -100.0, false);
+  const auto backward = shaper.amplitude_to_step(-100.0, -100.0, -100.0, false);
   EXPECT_DOUBLE_EQ(backward.step.forward, -limits.max_backward);
   EXPECT_DOUBLE_EQ(backward.step.lateral, -limits.max_lateral);
   EXPECT_DOUBLE_EQ(backward.step.turn.degree(), -limits.max_turn.degree());
@@ -83,19 +86,19 @@ TEST(CommandShaper, ClampsEachAxisToItsLimit)
 
 TEST(CommandShaper, NonFiniteInputBecomesZero)
 {
-  const auto shaper = make_shaper(0.295);
+  const auto shaper = make_shaper(REFERENCE_DURATION);
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double infinity = std::numeric_limits<double>::infinity();
 
-  EXPECT_TRUE(shaper.shape_command(nan, 0.0, 0.0, false).step.is_zero());
-  EXPECT_TRUE(shaper.shape_command(0.0, infinity, 0.0, false).step.is_zero());
-  EXPECT_TRUE(shaper.shape_command(10.0, 0.0, nan, false).step.is_zero());
-  EXPECT_FALSE(shaper.shape_command(nan, 0.0, 0.0, false).is_clamped);
+  EXPECT_TRUE(shaper.amplitude_to_step(nan, 0.0, 0.0, false).step.is_zero());
+  EXPECT_TRUE(shaper.amplitude_to_step(0.0, infinity, 0.0, false).step.is_zero());
+  EXPECT_TRUE(shaper.amplitude_to_step(10.0, 0.0, nan, false).step.is_zero());
+  EXPECT_FALSE(shaper.amplitude_to_step(nan, 0.0, 0.0, false).is_clamped);
 }
 
-TEST(CommandShaper, LimitChangeMovesByAtMostTheMaximum)
+TEST(CommandShaper, CommandTowardMovesByAtMostTheMaximum)
 {
-  const auto shaper = make_shaper(0.295);
+  const auto shaper = make_shaper(REFERENCE_DURATION);
   const CommandConfig command;
 
   StepCommand target;
@@ -103,22 +106,22 @@ TEST(CommandShaper, LimitChangeMovesByAtMostTheMaximum)
   target.lateral = -0.03;
   target.turn = keisan::make_degree(-30.0);
 
-  const auto next = shaper.limit_change(StepCommand(), target);
+  const auto next = shaper.command_toward(StepCommand(), target);
   EXPECT_NEAR(next.forward, command.max_forward_change, 1e-12);
   EXPECT_NEAR(next.lateral, -command.max_lateral_change, 1e-12);
   EXPECT_NEAR(next.turn.degree(), -command.max_turn_change.degree(), 1e-12);
 }
 
-TEST(CommandShaper, LimitChangeReachesNearTargets)
+TEST(CommandShaper, CommandTowardReachesNearTargets)
 {
-  const auto shaper = make_shaper(0.295);
+  const auto shaper = make_shaper(REFERENCE_DURATION);
   StepCommand previous;
   previous.forward = 0.03;
   StepCommand target;
   target.forward = 0.035;
   target.turn = keisan::make_degree(2.0);
 
-  const auto next = shaper.limit_change(previous, target);
+  const auto next = shaper.command_toward(previous, target);
   EXPECT_DOUBLE_EQ(next.forward, 0.035);
   EXPECT_DOUBLE_EQ(next.turn.degree(), 2.0);
 }

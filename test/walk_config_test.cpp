@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -48,7 +49,7 @@ bool has_error(const std::vector<std::string> & errors, const std::string & text
 std::string make_folder(const std::string & name)
 {
   const std::string path = testing::TempDir() + name + "/";
-  std::system(("mkdir -p " + path).c_str());
+  std::filesystem::create_directories(path);
   return path;
 }
 
@@ -75,12 +76,13 @@ TEST(WalkConfig, EmptyFilesKeepTheDefaults)
 TEST(WalkConfig, ReadsEverySection)
 {
   const json kinematic = {
-    {"robot", {{"urdf", "hiro_urdf/robot.urdf"}, {"max_joint_velocity", 4.0}}},
+    {"robot", {{"urdf", "hiro_urdf/robot.urdf"}, {"max_joint_velocity", 4.0},
+      {"stand_duration", 2.0}, {"stand_directly_within", 3.0}}},
     {"timing", {{"single_support_duration", 0.5}, {"single_support_timesteps", 12},
       {"double_support_ratio", 0.2}, {"startend_double_support_ratio", 1.0},
       {"replan_period", 0.2}, {"planned_steps", 6}}},
     {"posture", {{"walk_com_height", 0.28}, {"walk_foot_height", 0.04},
-      {"walk_foot_rise_ratio", 0.3}, {"walk_trunk_pitch", 10.0}, {"stand_knee", 60.0}}},
+      {"walk_foot_rise_ratio", 0.3}, {"walk_trunk_pitch", 10.0}, {"initial_knee_bend", 60.0}}},
     {"feet", {{"feet_spacing", 0.11}, {"foot_length", 0.1}, {"foot_width", 0.04},
       {"zmp_margin", 0.02}, {"foot_zmp_target_x", 0.01}, {"foot_zmp_target_y", 0.0}}},
     {"joints", {{"offset", {{"left_knee", 5.0}}}, {"direction", {{"left_knee", -1}}},
@@ -96,13 +98,15 @@ TEST(WalkConfig, ReadsEverySection)
   ASSERT_TRUE(result.is_valid()) << result.errors.front();
 
   const auto & config = result.config;
-  EXPECT_EQ(config.robot.urdf, "hiro_urdf/robot.urdf");
+  EXPECT_EQ(config.robot.urdf_path, "hiro_urdf/robot.urdf");
   EXPECT_DOUBLE_EQ(config.robot.max_joint_velocity, 4.0);
+  EXPECT_DOUBLE_EQ(config.robot.stand_duration, 2.0);
+  EXPECT_DOUBLE_EQ(config.robot.stand_directly_within.degree(), 3.0);
   EXPECT_EQ(config.timing.single_support_timesteps, 12);
   EXPECT_EQ(config.timing.planned_steps, 6);
   EXPECT_NEAR(config.timing.step_duration(), 0.6, 1e-12);
   EXPECT_DOUBLE_EQ(config.posture.walk_trunk_pitch.degree(), 10.0);
-  EXPECT_DOUBLE_EQ(config.posture.stand_knee.degree(), 60.0);
+  EXPECT_DOUBLE_EQ(config.posture.initial_knee_bend.degree(), 60.0);
   EXPECT_DOUBLE_EQ(config.feet.foot_zmp_target_x, 0.01);
   EXPECT_DOUBLE_EQ(config.joints.offset.at("left_knee").degree(), 5.0);
   EXPECT_DOUBLE_EQ(config.joints.direction.at("left_knee"), -1.0);
@@ -134,8 +138,10 @@ TEST(WalkConfig, NonObjectSectionsAreErrors)
 TEST(WalkConfig, RejectsValuesOutsideTheirRange)
 {
   WalkConfig config;
-  config.robot.urdf = "";
+  config.robot.urdf_path = "";
   config.robot.max_joint_velocity = 7.0;
+  config.robot.stand_duration = 0.0;
+  config.robot.stand_directly_within = keisan::make_degree(-1.0);
   config.timing.single_support_duration = 0.0;
   config.timing.single_support_timesteps = 2;
   config.timing.double_support_ratio = -0.1;
@@ -145,7 +151,7 @@ TEST(WalkConfig, RejectsValuesOutsideTheirRange)
   config.posture.walk_com_height = 0.32;
   config.posture.walk_foot_height = 0.0;
   config.posture.walk_foot_rise_ratio = 0.5;
-  config.posture.stand_knee = keisan::make_degree(0.0);
+  config.posture.initial_knee_bend = keisan::make_degree(0.0);
   config.feet.foot_length = 0.0;
   config.feet.foot_width = 0.2;
   config.feet.zmp_margin = -0.01;
@@ -161,11 +167,13 @@ TEST(WalkConfig, RejectsValuesOutsideTheirRange)
 
   const auto errors = validate_config(config);
   for (const std::string key : {
-      "robot.urdf", "robot.max_joint_velocity", "timing.single_support_duration",
+      "robot.urdf", "robot.max_joint_velocity", "robot.stand_duration",
+      "robot.stand_directly_within",
+      "timing.single_support_duration",
       "timing.single_support_timesteps", "timing.double_support_ratio",
       "timing.startend_double_support_ratio", "timing.replan_period", "timing.planned_steps",
       "posture.walk_com_height", "posture.walk_foot_height", "posture.walk_foot_rise_ratio",
-      "posture.stand_knee", "feet.foot_length", "feet.foot_width", "feet.zmp_margin",
+      "posture.initial_knee_bend", "feet.foot_length", "feet.foot_width", "feet.zmp_margin",
       "command.reference_step_duration", "command.max_forward_change",
       "command.max_lateral_change", "command.max_turn_change", "limits.max_forward",
       "limits.max_backward", "limits.max_lateral", "limits.max_turn", "odometry"})

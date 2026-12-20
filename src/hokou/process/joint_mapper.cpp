@@ -20,9 +20,9 @@
 
 #include "hokou/process/joint_mapper.hpp"
 
+#include <algorithm>
 #include <string>
 
-#include "hokou/process/conversion.hpp"
 #include "tachimawari/joint/model/joint_id.hpp"
 
 namespace hokou
@@ -30,71 +30,47 @@ namespace hokou
 
 using tachimawari::joint::JointId;
 
+namespace
+{
+
+// another node moves the head
+bool is_head_joint(uint8_t id)
+{
+  const auto & heads = JointId::head_ids;
+  return std::find(heads.begin(), heads.end(), id) != heads.end();
+}
+
+}  // namespace
+
 JointMapper::JointMapper(const JointsConfig & config)
 : config(config)
 {
 }
 
-ServoDegrees JointMapper::to_servo(const ModelRadians & joint_radians) const
+ServoAngles JointMapper::to_servo(const ModelAngles & joints) const
 {
-  ModelRadians model = joint_radians;
+  ModelAngles model = joints;
   for (const auto & arm : config.arms) {
-    model[arm.first] = arm.second.radian();
+    model[arm.first] = arm.second;
   }
 
-  ServoDegrees servos;
+  ServoAngles servos;
   for (const auto & joint : model) {
     const auto id = JointId::by_name.find(joint.first);
-    if (id == JointId::by_name.end()) {
+    if (id == JointId::by_name.end() || is_head_joint(id->second)) {
       continue;
     }
 
-    servos[id->second] =
-      servo_angle_degree(joint.second, direction_of(joint.first), offset_of(joint.first));
+    servos[id->second] = offset_of(joint.first) + joint.second * direction_of(joint.first);
   }
 
   return servos;
 }
 
-ModelRadians JointMapper::to_model(const ServoDegrees & servo_degrees) const
-{
-  ModelRadians model;
-  for (const auto & servo : servo_degrees) {
-    const auto name = JointId::by_id.find(servo.first);
-    if (name == JointId::by_id.end()) {
-      continue;
-    }
-
-    model[name->second] =
-      model_angle_radian(servo.second, direction_of(name->second), offset_of(name->second));
-  }
-
-  return model;
-}
-
-LimitedServos JointMapper::limit_rate(
-  const ServoDegrees & previous, const ServoDegrees & target, double max_step)
-{
-  LimitedServos result;
-  for (const auto & servo : target) {
-    const auto last = previous.find(servo.first);
-    if (last == previous.end()) {
-      result.servos[servo.first] = servo.second;
-      continue;
-    }
-
-    const LimitedStep step = limit_step(servo.second, last->second, max_step);
-    result.servos[servo.first] = step.value;
-    result.is_limited |= step.limited;
-  }
-
-  return result;
-}
-
-double JointMapper::offset_of(const std::string & joint_name) const
+keisan::Angle<double> JointMapper::offset_of(const std::string & joint_name) const
 {
   const auto offset = config.offset.find(joint_name);
-  return offset == config.offset.end() ? 0.0 : offset->second.degree();
+  return offset == config.offset.end() ? keisan::make_degree(0.0) : offset->second;
 }
 
 double JointMapper::direction_of(const std::string & joint_name) const

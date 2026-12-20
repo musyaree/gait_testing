@@ -21,41 +21,26 @@
 #ifndef HOKOU__PROCESS__JOINT_MAPPER_HPP_
 #define HOKOU__PROCESS__JOINT_MAPPER_HPP_
 
-#include <cstdint>
-#include <map>
 #include <string>
 
 #include "hokou/config/walk_config.hpp"
+#include "hokou/process/walk_types.hpp"
+#include "keisan/angle/angle.hpp"
 
 namespace hokou
 {
 
-using ServoDegrees = std::map<uint8_t, double>;
-using ModelRadians = std::map<std::string, double>;
-
-struct LimitedServos
-{
-  ServoDegrees servos;
-  bool is_limited = false;
-};
-
-// Maps model joint names in radian to servo ids in degree: servo = offset + direction * model
+// servo = offset + direction * model
 class JointMapper
 {
 public:
   explicit JointMapper(const JointsConfig & config);
 
-  // Arms take their configured angle, joints unknown to tachimawari are skipped
-  ServoDegrees to_servo(const ModelRadians & joint_radians) const;
-
-  ModelRadians to_model(const ServoDegrees & servo_degrees) const;
-
-  // Ids without a previous value pass through unchanged
-  static LimitedServos limit_rate(
-    const ServoDegrees & previous, const ServoDegrees & target, double max_step);
+  // arms take their configured angle, the head and joints without a servo id are skipped
+  ServoAngles to_servo(const ModelAngles & joints) const;
 
 private:
-  double offset_of(const std::string & joint_name) const;
+  keisan::Angle<double> offset_of(const std::string & joint_name) const;
   double direction_of(const std::string & joint_name) const;
 
   JointsConfig config;

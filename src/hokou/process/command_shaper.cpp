@@ -31,8 +31,8 @@ namespace hokou
 namespace
 {
 
-// One aruku step covers about twice the commanded amplitude
-constexpr double ARUKU_STEP_PER_AMPLITUDE = 2.0;
+// one step covers twice the commanded amplitude
+constexpr double STEP_PER_AMPLITUDE = 2.0;
 constexpr double MILLIMETER_TO_METER = 0.001;
 
 double clamp_value(double value, double min, double max, bool & is_clamped)
@@ -49,18 +49,13 @@ double move_toward(double previous, double target, double max_change)
 
 }  // namespace
 
-bool StepCommand::is_zero() const
-{
-  return forward == 0.0 && lateral == 0.0 && turn.degree() == 0.0;
-}
-
 CommandShaper::CommandShaper(
   const CommandConfig & command, const LimitsConfig & limits, double step_duration)
 : command(command), limits(limits), step_duration(step_duration)
 {
 }
 
-ShapedCommand CommandShaper::shape_command(
+ShapedCommand CommandShaper::amplitude_to_step(
   double x_move, double y_move, double a_move, bool aim_on) const
 {
   ShapedCommand result;
@@ -68,11 +63,11 @@ ShapedCommand CommandShaper::shape_command(
     return result;
   }
 
-  // Same speed as aruku, spread over this engine's step duration
+  // keeps the commanded speed when the step duration changes
   const double scale = step_duration / command.reference_step_duration;
-  const double forward = ARUKU_STEP_PER_AMPLITUDE * x_move * MILLIMETER_TO_METER * scale;
-  const double lateral = ARUKU_STEP_PER_AMPLITUDE * y_move * MILLIMETER_TO_METER * scale;
-  // aruku flips the turn direction while aiming
+  const double forward = STEP_PER_AMPLITUDE * x_move * MILLIMETER_TO_METER * scale;
+  const double lateral = STEP_PER_AMPLITUDE * y_move * MILLIMETER_TO_METER * scale;
+  // aiming turns the other way
   const double turn = (aim_on ? -a_move : a_move) * scale;
 
   const double max_turn = limits.max_turn.degree();
@@ -85,7 +80,19 @@ ShapedCommand CommandShaper::shape_command(
   return result;
 }
 
-StepCommand CommandShaper::limit_change(
+WalkAmplitude CommandShaper::step_to_amplitude(const StepCommand & step) const
+{
+  const double scale = step_duration / command.reference_step_duration;
+  const double meter_per_amplitude = STEP_PER_AMPLITUDE * MILLIMETER_TO_METER * scale;
+
+  WalkAmplitude amplitude;
+  amplitude.x = step.forward / meter_per_amplitude;
+  amplitude.y = step.lateral / meter_per_amplitude;
+  amplitude.a = keisan::make_degree(step.turn.degree() / scale).radian() / 2.0;
+  return amplitude;
+}
+
+StepCommand CommandShaper::command_toward(
   const StepCommand & previous, const StepCommand & target) const
 {
   StepCommand result;

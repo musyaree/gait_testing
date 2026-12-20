@@ -25,34 +25,44 @@
 namespace hokou
 {
 
-Odometry::Odometry(const OdometryCoefficients & coefficients)
+namespace
+{
+
+constexpr double METER_TO_CENTIMETER = 100.0;
+
+}  // namespace
+
+Odometry::Odometry(const OdometryConfig & coefficients)
 : coefficients(coefficients), current_position(0.0, 0.0), current_heading(keisan::make_degree(0.0))
 {
 }
 
-keisan::Point2 Odometry::add_step(
-  const StepDisplacement & step, const std::optional<keisan::Angle<double>> & imu_yaw)
+void Odometry::set_heading(const keisan::Angle<double> & yaw) { current_heading = yaw; }
+
+keisan::Point2 Odometry::add_step(const StepTaken & step, bool is_imu_fresh)
 {
-  if (imu_yaw) {
-    current_heading = *imu_yaw;
-  } else {
-    // The planned turn is counterclockwise positive while the heading is clockwise positive
+  if (!is_imu_fresh) {
+    // the planned turn is counterclockwise positive, the heading clockwise positive
     current_heading = (current_heading - step.turn).normalize();
   }
 
-  const Displacement displacement =
-    footstep_displacement(step.forward, step.lateral, coefficients, current_heading.radian());
+  const double forward =
+    step.forward * METER_TO_CENTIMETER *
+    (step.forward >= 0.0 ? coefficients.forward : coefficients.backward);
+  const double left =
+    step.lateral * METER_TO_CENTIMETER *
+    (step.lateral >= 0.0 ? coefficients.left : coefficients.right);
 
-  const keisan::Point2 delta(displacement.x, displacement.y);
-  current_position.x += delta.x;
-  current_position.y += delta.y;
+  // the trunk has y to the left while the field has y to the right
+  const keisan::Point2 delta = keisan::Point2(forward, -left).rotate(current_heading);
+  current_position += delta;
 
   return delta;
 }
 
 void Odometry::set_position(const keisan::Point2 & position) { current_position = position; }
 
-void Odometry::set_coefficients(const OdometryCoefficients & coefficients)
+void Odometry::set_coefficients(const OdometryConfig & coefficients)
 {
   this->coefficients = coefficients;
 }

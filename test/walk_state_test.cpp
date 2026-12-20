@@ -34,14 +34,13 @@ namespace
 {
 
 const std::vector<WalkState> ALL_STATES = {
-  WalkState::Initializing, WalkState::Standing, WalkState::Walking, WalkState::Stopping,
+  WalkState::Settling, WalkState::Standing, WalkState::Walking, WalkState::Stopping,
   WalkState::Suspended};
 
-WalkEvents walk_request()
+WalkEvents run_requested()
 {
   WalkEvents events;
   events.is_run_requested = true;
-  events.is_command_zero = false;
   return events;
 }
 
@@ -57,7 +56,7 @@ void expect_transition(
 
 TEST(WalkState, ActionSuspendsEveryState)
 {
-  WalkEvents events = walk_request();
+  WalkEvents events = run_requested();
   events.is_action_running = true;
   events.has_failed = true;
 
@@ -68,75 +67,62 @@ TEST(WalkState, ActionSuspendsEveryState)
   }
 }
 
-TEST(WalkState, ResumeSeedsFromTheMeasuredPose)
-{
-  expect_transition(WalkState::Suspended, WalkEvents(), WalkState::Initializing, GaitAction::Seed);
-}
-
-TEST(WalkState, InitializingWaitsForTheStandPose)
+TEST(WalkState, ActionEndRestartsFromTheCurrentPose)
 {
   expect_transition(
-    WalkState::Initializing, walk_request(), WalkState::Initializing, GaitAction::None);
+    WalkState::Suspended, WalkEvents(), WalkState::Settling, GaitAction::Restart);
+}
+
+TEST(WalkState, SettlingWaitsForTheStandPose)
+{
+  expect_transition(WalkState::Settling, run_requested(), WalkState::Settling, GaitAction::None);
 
   WalkEvents events;
   events.is_stand_reached = true;
-  expect_transition(WalkState::Initializing, events, WalkState::Standing, GaitAction::None);
+  expect_transition(WalkState::Settling, events, WalkState::Standing, GaitAction::None);
 }
 
-TEST(WalkState, StandingStartsOnlyOnANonZeroRunRequest)
+TEST(WalkState, StandingStartsOnARunRequest)
 {
-  expect_transition(WalkState::Standing, walk_request(), WalkState::Walking, GaitAction::Start);
+  expect_transition(WalkState::Standing, run_requested(), WalkState::Walking, GaitAction::Start);
 
-  WalkEvents zero = walk_request();
-  zero.is_command_zero = true;
-  expect_transition(WalkState::Standing, zero, WalkState::Standing, GaitAction::None);
-
-  WalkEvents not_running = walk_request();
+  WalkEvents not_running = run_requested();
   not_running.is_run_requested = false;
   expect_transition(WalkState::Standing, not_running, WalkState::Standing, GaitAction::None);
 }
 
-TEST(WalkState, WalkingRequestsStepsWhenTheCommandChanges)
+TEST(WalkState, WalkingKeepsGoingWhileRunIsRequested)
 {
-  WalkEvents events = walk_request();
-  expect_transition(WalkState::Walking, events, WalkState::Walking, GaitAction::None);
-
-  events.is_command_changed = true;
-  expect_transition(WalkState::Walking, events, WalkState::Walking, GaitAction::Request);
+  expect_transition(WalkState::Walking, run_requested(), WalkState::Walking, GaitAction::None);
 }
 
-TEST(WalkState, WalkingStopsOnStopOrZeroCommand)
+TEST(WalkState, WalkingStopsOnlyWhenRunIsCleared)
 {
-  WalkEvents stop = walk_request();
+  WalkEvents stop = run_requested();
   stop.is_run_requested = false;
   expect_transition(WalkState::Walking, stop, WalkState::Stopping, GaitAction::Stop);
-
-  WalkEvents zero = walk_request();
-  zero.is_command_zero = true;
-  expect_transition(WalkState::Walking, zero, WalkState::Stopping, GaitAction::Stop);
 }
 
 TEST(WalkState, WalkingStandsWhenThePlanRunsOut)
 {
-  WalkEvents events = walk_request();
+  WalkEvents events = run_requested();
   events.is_trajectory_finished = true;
   expect_transition(WalkState::Walking, events, WalkState::Standing, GaitAction::None);
 }
 
-TEST(WalkState, FailureReseedsAndWinsOverOtherEvents)
+TEST(WalkState, FailureRestartsAndWinsOverOtherEvents)
 {
-  WalkEvents events = walk_request();
+  WalkEvents events = run_requested();
   events.has_failed = true;
   events.is_trajectory_finished = true;
-  events.is_command_changed = true;
 
-  expect_transition(WalkState::Walking, events, WalkState::Initializing, GaitAction::Seed);
-  expect_transition(WalkState::Stopping, events, WalkState::Initializing, GaitAction::Seed);
+  expect_transition(WalkState::Walking, events, WalkState::Settling, GaitAction::Restart);
+  expect_transition(WalkState::Stopping, events, WalkState::Settling, GaitAction::Restart);
 }
 
 TEST(WalkState, StoppingCanResumeWalking)
 {
-  expect_transition(WalkState::Stopping, walk_request(), WalkState::Walking, GaitAction::Request);
+  expect_transition(WalkState::Stopping, run_requested(), WalkState::Walking, GaitAction::Resume);
 }
 
 TEST(WalkState, StoppingEndsInStanding)
@@ -145,10 +131,18 @@ TEST(WalkState, StoppingEndsInStanding)
   events.is_trajectory_finished = true;
   expect_transition(WalkState::Stopping, events, WalkState::Standing, GaitAction::None);
 
-  // A finished plan cannot take new steps, so walking restarts from Standing
-  WalkEvents walking = walk_request();
+  // a finished plan cannot take new steps, so walking restarts from standing
+  WalkEvents walking = run_requested();
   walking.is_trajectory_finished = true;
   expect_transition(WalkState::Stopping, walking, WalkState::Standing, GaitAction::None);
+}
+
+TEST(WalkState, WalkingAndStoppingAreStepping)
+{
+  for (const auto state : ALL_STATES) {
+    const bool expected = state == WalkState::Walking || state == WalkState::Stopping;
+    EXPECT_EQ(hokou::is_stepping(state), expected);
+  }
 }
 
 TEST(WalkState, StoppingWaitsWhileThePlanRuns)

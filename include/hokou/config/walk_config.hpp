@@ -25,26 +25,29 @@
 #include <string>
 #include <vector>
 
-#include "hokou/process/conversion.hpp"
 #include "keisan/angle/angle.hpp"
 #include "nlohmann/json.hpp"
 
 namespace hokou
 {
 
-// Lengths are in meter and angles in degree in the JSON files
+// lengths are in meter and angles in degree
 
 struct RobotConfig
 {
-  // Relative to the robot_model share directory, or absolute
-  std::string urdf = "siber_urdf/robot.urdf";
-  // Radian per second, overrides the URDF limit which is above the servo speed
+  // relative to the robot_model package, or absolute
+  std::string urdf_path = "siber_urdf/robot.urdf";
+  // radian per second, the urdf limit is faster than the servos can follow
   double max_joint_velocity = 5.0;
+  // seconds to ease to the stand pose, at start and after an action
+  double stand_duration = 1.0;
+  // a stand closer than this is sent at once instead of eased, zero always eases
+  keisan::Angle<double> stand_directly_within = keisan::make_degree(5.0);
 };
 
 struct TimingConfig
 {
-  double single_support_duration = 0.40;
+  double single_support_duration = 0.30;
   int single_support_timesteps = 10;
   double double_support_ratio = 0.0;
   double startend_double_support_ratio = 1.5;
@@ -60,8 +63,8 @@ struct PostureConfig
   double walk_foot_height = 0.03;
   double walk_foot_rise_ratio = 0.2;
   keisan::Angle<double> walk_trunk_pitch = keisan::make_degree(8.0);
-  // Knee bend of the IK seed, picks the bent knee branch of the stand pose
-  keisan::Angle<double> stand_knee = keisan::make_degree(55.0);
+  // picks the bent knee solution of the stand pose
+  keisan::Angle<double> initial_knee_bend = keisan::make_degree(55.0);
 };
 
 struct FeetConfig
@@ -78,13 +81,13 @@ struct JointsConfig
 {
   std::map<std::string, keisan::Angle<double>> offset;
   std::map<std::string, double> direction;
-  // Arms are not driven by the model and hold these model angles
+  // the gait does not move the arms, they hold these angles
   std::map<std::string, keisan::Angle<double>> arms;
 };
 
 struct CommandConfig
 {
-  // Half the aruku period, so a command keeps the speed it had under aruku
+  // step duration at which one step is twice the commanded amplitude
   double reference_step_duration = 0.295;
   double max_forward_change = 0.02;
   double max_lateral_change = 0.01;
@@ -99,6 +102,14 @@ struct LimitsConfig
   keisan::Angle<double> max_turn = keisan::make_degree(17.0);
 };
 
+struct OdometryConfig
+{
+  double forward = 1.0;
+  double backward = 1.0;
+  double left = 1.0;
+  double right = 1.0;
+};
+
 struct WalkConfig
 {
   RobotConfig robot;
@@ -108,7 +119,7 @@ struct WalkConfig
   JointsConfig joints;
   CommandConfig command;
   LimitsConfig limits;
-  OdometryCoefficients odometry;
+  OdometryConfig odometry;
 };
 
 struct ConfigResult
@@ -119,13 +130,13 @@ struct ConfigResult
   bool is_valid() const;
 };
 
-// Missing keys keep the value from defaults, wrong types and invalid values become errors
+// missing keys keep the default, wrong types and invalid values become errors
 ConfigResult parse_config(
   const nlohmann::json & walking, const nlohmann::json & kinematic, const WalkConfig & defaults);
 
 std::vector<std::string> validate_config(const WalkConfig & config);
 
-// Reads walking.json and kinematic.json from a folder path that ends with a slash
+// the path must end with a slash
 ConfigResult load_config_folder(const std::string & path);
 
 }  // namespace hokou

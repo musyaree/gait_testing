@@ -33,17 +33,27 @@ struct ShapedCommand
   bool is_clamped = false;
 };
 
-// Turns aruku style set_walking values into one footstep of this engine
+// x and y in millimeter, a is half the turn in radian
+struct WalkAmplitude
+{
+  double x = 0.0;
+  double y = 0.0;
+  double a = 0.0;
+};
+
 class CommandShaper
 {
 public:
   CommandShaper(const CommandConfig & command, const LimitsConfig & limits, double step_duration);
 
-  // x_move and y_move are aruku amplitudes in mm, a_move is in degree, positive turns left
-  ShapedCommand shape_command(double x_move, double y_move, double a_move, bool aim_on) const;
+  // x_move and y_move in millimeter, a_move in degree, positive turns left
+  ShapedCommand amplitude_to_step(double x_move, double y_move, double a_move, bool aim_on) const;
 
-  // Moves from the previous step toward the target by at most max_step_change per step
-  StepCommand limit_change(const StepCommand & previous, const StepCommand & target) const;
+  // changes by at most the configured change, so speed grows step by step
+  StepCommand command_toward(const StepCommand & previous, const StepCommand & target) const;
+
+  // inverse of amplitude_to_step, for walking/status
+  WalkAmplitude step_to_amplitude(const StepCommand & step) const;
 
 private:
   CommandConfig command;

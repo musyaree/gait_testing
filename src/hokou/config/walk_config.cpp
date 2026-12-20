@@ -22,6 +22,7 @@
 
 #include <exception>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -37,11 +38,19 @@ namespace
 {
 
 constexpr double MIN_COM_HEIGHT = 0.22;
-// Above this the siber leg IK jumps between knee branches
+// above this the leg ik jumps between knee solutions
 constexpr double MAX_COM_HEIGHT = 0.305;
-// Joint velocity limit in the siber URDF
+// joint velocity limit in the urdf
 constexpr double MAX_URDF_JOINT_VELOCITY = 6.8;
 constexpr double MAX_KNEE_BEND = 135.0;
+
+// keeps each message in step with the limit it reports
+std::string number_text(double value)
+{
+  std::ostringstream text;
+  text << value;
+  return text.str();
+}
 
 class ConfigReader
 {
@@ -107,8 +116,11 @@ void parse_kinematic(
   nlohmann::json section;
 
   if (reader.read_section(kinematic, "kinematic.json", "robot", section)) {
-    reader.read_value(section, "robot", "urdf", config.robot.urdf);
+    reader.read_value(section, "robot", "urdf", config.robot.urdf_path);
     reader.read_value(section, "robot", "max_joint_velocity", config.robot.max_joint_velocity);
+    reader.read_value(section, "robot", "stand_duration", config.robot.stand_duration);
+    reader.read_value(
+      section, "robot", "stand_directly_within", config.robot.stand_directly_within);
   }
 
   if (reader.read_section(kinematic, "kinematic.json", "timing", section)) {
@@ -129,7 +141,7 @@ void parse_kinematic(
     reader.read_value(section, "posture", "walk_foot_height", posture.walk_foot_height);
     reader.read_value(section, "posture", "walk_foot_rise_ratio", posture.walk_foot_rise_ratio);
     reader.read_value(section, "posture", "walk_trunk_pitch", posture.walk_trunk_pitch);
-    reader.read_value(section, "posture", "stand_knee", posture.stand_knee);
+    reader.read_value(section, "posture", "initial_knee_bend", posture.initial_knee_bend);
   }
 
   if (reader.read_section(kinematic, "kinematic.json", "feet", section)) {
@@ -144,13 +156,13 @@ void parse_kinematic(
 
   if (reader.read_section(kinematic, "kinematic.json", "joints", section)) {
     nlohmann::json joint_section;
-    if (reader.read_section(section, "kinematic.json", "offset", joint_section)) {
+    if (reader.read_section(section, "kinematic.json `joints`", "offset", joint_section)) {
       reader.read_map(joint_section, "joints.offset", config.joints.offset);
     }
-    if (reader.read_section(section, "kinematic.json", "direction", joint_section)) {
+    if (reader.read_section(section, "kinematic.json `joints`", "direction", joint_section)) {
       reader.read_map(joint_section, "joints.direction", config.joints.direction);
     }
-    if (reader.read_section(section, "kinematic.json", "arms", joint_section)) {
+    if (reader.read_section(section, "kinematic.json `joints`", "arms", joint_section)) {
       reader.read_map(joint_section, "joints.arms", config.joints.arms);
     }
   }
@@ -234,11 +246,16 @@ std::vector<std::string> validate_config(const WalkConfig & config)
 {
   std::vector<std::string> errors;
 
-  require(!config.robot.urdf.empty(), "robot.urdf must not be empty", errors);
+  require(!config.robot.urdf_path.empty(), "robot.urdf must not be empty", errors);
   require(
     config.robot.max_joint_velocity > 0.0 &&
     config.robot.max_joint_velocity <= MAX_URDF_JOINT_VELOCITY,
-    "robot.max_joint_velocity must be in (0, 6.8]", errors);
+    "robot.max_joint_velocity must be in (0, " + number_text(MAX_URDF_JOINT_VELOCITY) + "]",
+    errors);
+  require(config.robot.stand_duration > 0.0, "robot.stand_duration must be > 0", errors);
+  require(
+    config.robot.stand_directly_within.degree() >= 0.0,
+    "robot.stand_directly_within must be >= 0", errors);
 
   const auto & timing = config.timing;
   require(
@@ -253,20 +270,22 @@ std::vector<std::string> validate_config(const WalkConfig & config)
   require(
     timing.replan_period >= CONTROL_PERIOD, "timing.replan_period must be >= the control period",
     errors);
-  // The repetitive planner needs more than two footsteps to close a plan
+  // the last planned step only closes the plan, so one step never moves the robot
   require(timing.planned_steps >= 2, "timing.planned_steps must be >= 2", errors);
 
   const auto & posture = config.posture;
   require(
     posture.walk_com_height >= MIN_COM_HEIGHT && posture.walk_com_height <= MAX_COM_HEIGHT,
-    "posture.walk_com_height must be in [0.22, 0.305]", errors);
+    "posture.walk_com_height must be in [" + number_text(MIN_COM_HEIGHT) + ", " +
+    number_text(MAX_COM_HEIGHT) + "]", errors);
   require(posture.walk_foot_height > 0.0, "posture.walk_foot_height must be > 0", errors);
   require(
     posture.walk_foot_rise_ratio >= 0.0 && posture.walk_foot_rise_ratio < 0.5,
     "posture.walk_foot_rise_ratio must be in [0, 0.5)", errors);
   require(
-    posture.stand_knee.degree() > 0.0 && posture.stand_knee.degree() <= MAX_KNEE_BEND,
-    "posture.stand_knee must be in (0, 135]", errors);
+    posture.initial_knee_bend.degree() > 0.0 &&
+    posture.initial_knee_bend.degree() <= MAX_KNEE_BEND,
+    "posture.initial_knee_bend must be in (0, " + number_text(MAX_KNEE_BEND) + "]", errors);
 
   const auto & feet = config.feet;
   require(feet.foot_length > 0.0, "feet.foot_length must be > 0", errors);
